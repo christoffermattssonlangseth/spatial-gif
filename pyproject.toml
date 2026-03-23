@@ -1,0 +1,29 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "spatial-gif"
+version = "0.1.0"
+description = "Compact spatial plotting and GIF animation for AnnData h5ad files."
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "anndata>=0.10",
+    "matplotlib>=3.7",
+    "numpy>=1.24",
+    "pandas>=2.0",
+    "pillow>=10.0",
+]
+
+[project.scripts]
+spatial-gif = "spatial_gif.cli:main"
+
+[tool.setuptools]
+package-dir = {"" = "src"}
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
