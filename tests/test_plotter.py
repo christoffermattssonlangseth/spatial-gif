@@ -6,6 +6,7 @@ from anndata import AnnData
 from PIL import Image
 
 from spatial_gif import RenderConfig, render_annotation_gif, resolve_frame_duration_ms, scale_spot_size
+from spatial_gif.plotter import _SpatialGifFigure, _prepare_animation
 
 
 def _build_test_adata() -> AnnData:
@@ -155,3 +156,41 @@ def test_render_annotation_gif_honors_explicit_frame_duration(tmp_path) -> None:
 
     with Image.open(output) as image:
         assert image.info["duration"] == 120
+
+
+def test_one_row_layout_forces_single_row() -> None:
+    adata = _build_test_adata()
+    config = RenderConfig(groupby="sample_id", one_row=True, cols=1, height=4, dpi=100)
+    prepared = _prepare_animation(
+        adata=adata,
+        annotation_column="cell_type",
+        annotations=["Astrocyte", "Neuron"],
+        annotation_exclude=None,
+        palette=None,
+        config=config,
+    )
+    figure = _SpatialGifFigure(prepared, config)
+    try:
+        assert figure.rows == 1
+        assert figure.cols == len(prepared.group_names)
+    finally:
+        figure.close()
+
+
+def test_fixed_row_layout_supports_two_rows() -> None:
+    adata = _build_test_adata()
+    config = RenderConfig(groupby="sample_id", rows=2, cols=1, height=4, dpi=100)
+    prepared = _prepare_animation(
+        adata=adata,
+        annotation_column="cell_type",
+        annotations=["Astrocyte", "Neuron"],
+        annotation_exclude=None,
+        palette=None,
+        config=config,
+    )
+    figure = _SpatialGifFigure(prepared, config)
+    try:
+        assert figure.rows == 2
+        assert figure.cols == 1
+    finally:
+        figure.close()

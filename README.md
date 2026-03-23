@@ -27,6 +27,7 @@ spatial-gif \
   --annotation-column cell_type \
   --groupby sample_id \
   --groups-include sample_a sample_b \
+  --rows 2 \
   --annotations-exclude Doublet Unknown \
   --spot-scale 0.5 \
   --frame-duration-ms 180 \
@@ -56,6 +57,7 @@ render_annotation_gif(
     config=RenderConfig(
         groupby="sample_id",
         groups_include=["sample_a", "sample_b"],
+        rows=2,
         spot_size=4,
         spot_scale=0.5,
         frame_duration_ms=180,
@@ -72,6 +74,8 @@ render_annotation_gif(
 - `--groupby`: optional `obs` column used for compact panels.
 - `--groups-include`: keep only selected values from the `groupby` column.
 - `--groups-exclude`: drop selected values from the `groupby` column.
+- `--rows`: force a fixed number of grouped panel rows.
+- `--one-row`: shortcut for `--rows 1`.
 - `--mode`: `highlight` or `cumulative`.
 - `--palette`: fallback Matplotlib colormap name if no stored colors exist in `adata.uns`.
 - `--spot-scale`: multiply the base spot size. Values below `1.0` make spots smaller.

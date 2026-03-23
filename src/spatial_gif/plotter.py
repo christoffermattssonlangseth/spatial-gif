@@ -36,6 +36,8 @@ class RenderConfig:
     group_order: Sequence[str] | None = None
     groups_include: Sequence[str] | None = None
     groups_exclude: Sequence[str] | None = None
+    rows: int | None = None
+    one_row: bool = False
     spot_size: float = 8.0
     spot_scale: float = 1.0
     cols: int = 3
@@ -316,6 +318,8 @@ def _prepare_animation(
 ) -> _PreparedAnimation:
     if config.cols < 1:
         raise ValueError("cols must be at least 1")
+    if config.rows is not None and config.rows < 1:
+        raise ValueError("rows must be at least 1 when specified")
     if config.fps <= 0:
         raise ValueError("fps must be greater than 0")
     if config.spot_size <= 0:
@@ -409,8 +413,15 @@ class _SpatialGifFigure:
         self.effective_spot_size = scale_spot_size(config.spot_size, config.spot_scale)
 
         panel_count = max(1, len(prepared.group_names))
-        self.cols = min(max(1, config.cols), panel_count)
-        self.rows = math.ceil(panel_count / self.cols)
+        if config.one_row:
+            self.rows = 1
+            self.cols = panel_count
+        elif config.rows is not None:
+            self.rows = min(config.rows, panel_count)
+            self.cols = math.ceil(panel_count / self.rows)
+        else:
+            self.cols = min(max(1, config.cols), panel_count)
+            self.rows = math.ceil(panel_count / self.cols)
 
         panel_total_width = config.height * self.cols * 0.6 / max(self.rows, 1)
         figure_width = panel_total_width + config.legend_col_width

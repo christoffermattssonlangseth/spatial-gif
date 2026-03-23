@@ -57,6 +57,17 @@ def build_parser() -> argparse.ArgumentParser:
         help="Values from the groupby column to exclude.",
     )
     parser.add_argument(
+        "--rows",
+        type=int,
+        default=None,
+        help="Force a fixed number of panel rows. For example, --rows 2.",
+    )
+    parser.add_argument(
+        "--one-row",
+        action="store_true",
+        help="Shortcut for --rows 1.",
+    )
+    parser.add_argument(
         "--spatial-key",
         default="spatial",
         help="Key in adata.obsm containing spatial coordinates.",
@@ -151,6 +162,8 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     if args.output.suffix.lower() != ".gif":
         parser.error("--output must end with .gif")
+    if args.one_row and args.rows not in (None, 1):
+        parser.error("--one-row cannot be combined with --rows values other than 1")
 
     def progress(message: str) -> None:
         if not args.quiet:
@@ -165,6 +178,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         group_order=args.group_order,
         groups_include=args.groups_include,
         groups_exclude=args.groups_exclude,
+        rows=1 if args.one_row else args.rows,
+        one_row=args.one_row,
         spot_size=args.spot_size,
         spot_scale=args.spot_scale,
         cols=args.cols,
