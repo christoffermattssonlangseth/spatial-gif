@@ -1,16 +1,20 @@
 # spatial-gif
 
-`spatial-gif` builds compact spatial panel plots from `.h5ad` files and animates selected cell annotations into a GIF.
+`spatial-gif` renders compact spatial panel plots from `.h5ad` files and animates selected cell annotations into a GIF.
 
-The first implementation is Python rather than Rust. That is deliberate: `.h5ad` and AnnData handling are materially simpler in Python, and the speed-sensitive part is handled by reusing a single Matplotlib figure, precomputing group indices, and only updating point colors frame to frame.
+This implementation is Python rather than Rust. That is deliberate: `.h5ad` and AnnData handling are much simpler in Python, while the renderer still stays reasonably fast by reusing a single Matplotlib figure, precomputing group indices, and updating point colors frame by frame.
 
-## What It Does
+## What It Supports
 
 - Reads spatial coordinates from `adata.obsm["spatial"]` by default.
-- Splits the plot into compact panels with `sample_id`-style grouping.
-- Uses annotation colors from `adata.uns["<annotation>_colors"]` when available.
-- Animates one annotation at a time or cumulatively into a GIF.
-- Greys out non-active cells in the same spirit as `plot_spatial_compact_fast.py`.
+- Animates categorical annotations from `adata.obs`.
+- Uses stored colors from `adata.uns["<annotation_column>_colors"]` when available.
+- Supports `highlight` and `cumulative` animation modes.
+- Supports annotation include/exclude selection.
+- Supports group include/exclude filtering for sample-style panel layouts.
+- Supports fixed row layouts, including one-row and two-row arrangements.
+- Supports spot-size scaling and faster or slower transitions.
+- Prints progress updates during loading, rendering, and GIF writing.
 
 ## Install
 
@@ -18,7 +22,18 @@ The first implementation is Python rather than Rust. That is deliberate: `.h5ad`
 python3 -m pip install -e .
 ```
 
-## CLI Example
+## Quick Start
+
+Basic example:
+
+```bash
+spatial-gif \
+  --input /path/to/data.h5ad \
+  --output /path/to/cell_types.gif \
+  --annotation-column cell_type
+```
+
+More customized example:
 
 ```bash
 spatial-gif \
@@ -26,19 +41,27 @@ spatial-gif \
   --output /path/to/cell_types.gif \
   --annotation-column cell_type \
   --groupby sample_id \
-  --groups-include sample_a sample_b \
-  --rows 2 \
+  --groups-include sample_a sample_b sample_c sample_d \
   --annotations-exclude Doublet Unknown \
-  --spot-scale 0.5 \
-  --frame-duration-ms 180 \
+  --rows 2 \
   --mode highlight \
   --spot-size 4 \
-  --fps 2
+  --spot-scale 0.5 \
+  --frame-duration-ms 180 \
+  --hold-last-frames 3 \
+  --title "Cell type animation"
 ```
 
-If `--groupby` is omitted, the tool uses `sample_id` when present and otherwise falls back to a single panel. If `--annotations` is omitted, all present annotation values are animated.
+Single-row layout:
 
-The CLI prints progress updates by default while it loads the `.h5ad`, prepares filters, renders frames, and writes the GIF. Use `--quiet` to suppress those updates.
+```bash
+spatial-gif \
+  --input /path/to/data.h5ad \
+  --output /path/to/one_row.gif \
+  --annotation-column cell_type \
+  --groupby sample_id \
+  --one-row
+```
 
 ## Python Example
 
@@ -54,38 +77,100 @@ render_annotation_gif(
     annotation_column="cell_type",
     output_path="cell_type.gif",
     annotation_exclude=["Doublet", "Unknown"],
+    mode="highlight",
     config=RenderConfig(
         groupby="sample_id",
-        groups_include=["sample_a", "sample_b"],
+        groups_include=["sample_a", "sample_b", "sample_c", "sample_d"],
         rows=2,
         spot_size=4,
         spot_scale=0.5,
         frame_duration_ms=180,
-        fps=2,
+        hold_last_frames=3,
+        title="Cell type animation",
     ),
 )
 ```
 
-## Main Options
+## Default Behavior
 
+- If `--groupby` is omitted and `adata.obs["sample_id"]` exists, `sample_id` is used automatically.
+- If `--groupby` is omitted and `sample_id` does not exist, the plot falls back to a single panel.
+- If `--annotations` is omitted, all annotation values present after filtering are animated.
+- If both include and exclude filters are supplied, exclusion is applied after inclusion.
+- If `--frame-duration-ms` is set, it overrides `--fps`.
+- The CLI prints progress updates by default. Use `--quiet` to suppress them.
+
+## CLI Options
+
+### Inputs
+
+- `--input`: input `.h5ad` file.
+- `--output`: output `.gif` file.
 - `--annotation-column`: categorical `obs` column to animate.
-- `--annotations`: optional subset and explicit order of categories. If omitted, all present categories are used.
-- `--annotations-exclude`: remove one or more categories from the animation order.
-- `--groupby`: optional `obs` column used for compact panels.
+- `--spatial-key`: key in `adata.obsm` containing spatial coordinates. Default is `spatial`.
+
+### Annotation Selection
+
+- `--annotations`: explicit annotation subset and order.
+- `--annotations-exclude`: annotation values to remove from the animation.
+- `--mode`: `highlight` or `cumulative`.
+
+### Grouping And Layout
+
+- `--groupby`: `obs` column used to split the plot into panels.
+- `--group-order`: explicit order for grouped panels.
 - `--groups-include`: keep only selected values from the `groupby` column.
 - `--groups-exclude`: drop selected values from the `groupby` column.
-- `--rows`: force a fixed number of grouped panel rows.
+- `--rows`: force a fixed number of grouped panel rows, for example `--rows 2`.
 - `--one-row`: shortcut for `--rows 1`.
-- `--mode`: `highlight` or `cumulative`.
-- `--palette`: fallback Matplotlib colormap name if no stored colors exist in `adata.uns`.
+- `--cols`: number of panel columns when `--rows` is not set.
+- `--height`: total figure height in inches.
+- `--legend-col-width`: width of the legend column in inches.
+- `--panel-meta-columns`: `obs` columns appended to panel titles when present.
+
+### Appearance
+
+- `--spot-size`: base scatter marker size.
 - `--spot-scale`: multiply the base spot size. Values below `1.0` make spots smaller.
-- `--frame-duration-ms`: explicit per-frame duration. Lower values make transitions shorter and override `--fps`.
-- `--quiet`: suppress progress updates.
-- `--hold-first-frames` and `--hold-last-frames`: extra repeated frames at the beginning or end.
+- `--palette`: fallback Matplotlib colormap name when stored annotation colors are missing.
+- `--background`: figure background color.
+- `--grey-alpha`: alpha used for non-active cells.
+- `--title`: optional title shown in the legend column.
+- `--no-invert-y`: disable y-axis inversion.
+- `--no-rasterized`: disable rasterized scatter rendering.
+- `--dpi`: render DPI.
+
+### Animation Timing
+
+- `--fps`: frames per second when `--frame-duration-ms` is not set.
+- `--frame-duration-ms`: explicit duration of each frame in milliseconds.
+- `--hold-first-frames`: repeat the first frame this many extra times.
+- `--hold-last-frames`: repeat the last frame this many extra times.
+- `--loop`: GIF loop count. `0` means loop forever.
+
+### Runtime
+
+- `--quiet`: suppress progress updates during loading and rendering.
+
+## Progress Output
+
+The CLI reports progress like:
+
+```text
+Loading AnnData from /path/to/data.h5ad
+Loaded 125000 cells and 18000 variables
+Preparing animation data...
+Prepared animation for 84213 cells across 6 'sample_id' panel(s) with 9 annotation frame(s).
+Rendering frame 1/9: Astrocyte
+Rendering frame 2/9: Oligodendrocyte
+...
+Encoding GIF with 12 frame(s)...
+Saved GIF to /path/to/out.gif
+```
 
 ## Notes
 
 - The tool currently targets categorical annotations in `adata.obs`.
 - It expects 2D coordinates in the selected spatial key.
-- If both inclusion and exclusion are supplied, exclusion is applied after inclusion.
-- Large legends with many annotation classes will still be visually dense; the renderer is optimized for a selected subset rather than hundreds of classes in one GIF.
+- Large legends with many annotation classes will still get visually dense; the renderer is optimized for animating a focused subset rather than hundreds of categories at once.
+- When `rows` is fixed, the renderer computes the needed number of columns automatically.
