@@ -114,6 +114,18 @@ def build_parser() -> argparse.ArgumentParser:
         help="Explicit duration for each GIF frame in milliseconds. Lower values make transitions shorter and override --fps.",
     )
     parser.add_argument(
+        "--transition-frames",
+        type=int,
+        default=0,
+        help="Extra in-between frames inserted before each final annotation state for smoother transitions.",
+    )
+    parser.add_argument(
+        "--pulse-scale",
+        type=float,
+        default=1.0,
+        help="Temporary size multiplier applied to the active annotation during transition frames.",
+    )
+    parser.add_argument(
         "--hold-first-frames",
         type=int,
         default=0,
@@ -193,6 +205,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         title=args.title,
         fps=args.fps,
         frame_duration_ms=args.frame_duration_ms,
+        transition_frames=args.transition_frames,
+        pulse_scale=args.pulse_scale,
         hold_first_frames=args.hold_first_frames,
         hold_last_frames=args.hold_last_frames,
         loop=args.loop,

@@ -121,8 +121,8 @@ def test_render_annotation_gif_emits_progress_updates(tmp_path) -> None:
     assert output.exists()
     assert messages[0] == "Preparing animation data..."
     assert "Prepared animation for 36 cells across 2 'sample_id' panel(s) with 2 annotation frame(s)." in messages
-    assert "Rendering frame 1/2: Astrocyte" in messages
-    assert "Rendering frame 2/2: Neuron" in messages
+    assert "Rendering annotation 1/2: Astrocyte" in messages
+    assert "Rendering annotation 2/2: Neuron" in messages
     assert "Encoding GIF with 2 frame(s)..." in messages
     assert messages[-1] == f"Saved GIF to {output}"
 
@@ -156,6 +156,33 @@ def test_render_annotation_gif_honors_explicit_frame_duration(tmp_path) -> None:
 
     with Image.open(output) as image:
         assert image.info["duration"] == 120
+
+
+def test_render_annotation_gif_supports_smooth_transitions_and_pulse(tmp_path) -> None:
+    adata = _build_test_adata()
+    output = tmp_path / "smooth.gif"
+
+    render_annotation_gif(
+        adata,
+        annotation_column="cell_type",
+        output_path=output,
+        annotations=["Astrocyte", "Neuron"],
+        config=RenderConfig(
+            groupby="sample_id",
+            cols=2,
+            height=4,
+            dpi=100,
+            transition_frames=2,
+            pulse_scale=1.3,
+            hold_first_frames=0,
+            hold_last_frames=0,
+        ),
+    )
+
+    with Image.open(output) as image:
+        assert image.n_frames == 6
+        assert image.size[0] > 0
+        assert image.size[1] > 0
 
 
 def test_one_row_layout_forces_single_row() -> None:

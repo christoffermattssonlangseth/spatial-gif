@@ -14,6 +14,7 @@ This implementation is Python rather than Rust. That is deliberate: `.h5ad` and 
 - Supports group include/exclude filtering for sample-style panel layouts.
 - Supports fixed row layouts, including one-row and two-row arrangements.
 - Supports spot-size scaling and faster or slower transitions.
+- Supports smooth in-between transition frames and pulsing active spots.
 - Prints progress updates during loading, rendering, and GIF writing.
 
 ## Install
@@ -48,6 +49,8 @@ spatial-gif \
   --spot-size 4 \
   --spot-scale 0.5 \
   --frame-duration-ms 180 \
+  --transition-frames 3 \
+  --pulse-scale 1.35 \
   --hold-last-frames 3 \
   --title "Cell type animation"
 ```
@@ -85,6 +88,8 @@ render_annotation_gif(
         spot_size=4,
         spot_scale=0.5,
         frame_duration_ms=180,
+        transition_frames=3,
+        pulse_scale=1.35,
         hold_last_frames=3,
         title="Cell type animation",
     ),
@@ -98,6 +103,8 @@ render_annotation_gif(
 - If `--annotations` is omitted, all annotation values present after filtering are animated.
 - If both include and exclude filters are supplied, exclusion is applied after inclusion.
 - If `--frame-duration-ms` is set, it overrides `--fps`.
+- If `--transition-frames` is `0`, the renderer uses the original stepped behavior.
+- If `--transition-frames` is greater than `0`, each annotation step gets extra tween frames before the final state frame.
 - The CLI prints progress updates by default. Use `--quiet` to suppress them.
 
 ## CLI Options
@@ -144,6 +151,8 @@ render_annotation_gif(
 
 - `--fps`: frames per second when `--frame-duration-ms` is not set.
 - `--frame-duration-ms`: explicit duration of each frame in milliseconds.
+- `--transition-frames`: extra in-between frames inserted before each final annotation state.
+- `--pulse-scale`: temporary size multiplier for the incoming active annotation during transitions.
 - `--hold-first-frames`: repeat the first frame this many extra times.
 - `--hold-last-frames`: repeat the last frame this many extra times.
 - `--loop`: GIF loop count. `0` means loop forever.
@@ -161,8 +170,8 @@ Loading AnnData from /path/to/data.h5ad
 Loaded 125000 cells and 18000 variables
 Preparing animation data...
 Prepared animation for 84213 cells across 6 'sample_id' panel(s) with 9 annotation frame(s).
-Rendering frame 1/9: Astrocyte
-Rendering frame 2/9: Oligodendrocyte
+Rendering annotation 1/9: Astrocyte
+Rendering annotation 2/9: Oligodendrocyte
 ...
 Encoding GIF with 12 frame(s)...
 Saved GIF to /path/to/out.gif
@@ -174,3 +183,4 @@ Saved GIF to /path/to/out.gif
 - It expects 2D coordinates in the selected spatial key.
 - Large legends with many annotation classes will still get visually dense; the renderer is optimized for animating a focused subset rather than hundreds of categories at once.
 - When `rows` is fixed, the renderer computes the needed number of columns automatically.
+- Smooth transitions increase GIF frame count and file size, especially for many annotation classes.

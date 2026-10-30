@@ -51,6 +51,8 @@ class RenderConfig:
     title: str | None = None
     fps: float = 2.0
     frame_duration_ms: int | None = None
+    transition_frames: int = 0
+    pulse_scale: float = 1.0
     hold_first_frames: int = 0
     hold_last_frames: int = 2
     loop: int = 0
@@ -92,6 +94,15 @@ def resolve_frame_duration_ms(config: RenderConfig) -> int:
             raise ValueError("frame_duration_ms must be greater than 0.")
         return int(config.frame_duration_ms)
     return int(round(1000 / config.fps))
+
+
+def _ease_smoothstep(progress: float) -> float:
+    clipped = min(max(float(progress), 0.0), 1.0)
+    return clipped * clipped * (3.0 - 2.0 * clipped)
+
+
+def _interpolate_rgba(start: np.ndarray, end: np.ndarray, progress: float) -> np.ndarray:
+    return start + ((end - start) * float(progress))
 
 
 def _is_categorical_series(series: pd.Series) -> bool:
@@ -328,6 +339,10 @@ def _prepare_animation(
         raise ValueError("spot_scale must be greater than 0")
     if config.frame_duration_ms is not None and config.frame_duration_ms <= 0:
         raise ValueError("frame_duration_ms must be greater than 0")
+    if config.transition_frames < 0:
+        raise ValueError("transition_frames must be non-negative")
+    if config.pulse_scale < 1.0:
+        raise ValueError("pulse_scale must be at least 1.0")
     if config.hold_first_frames < 0 or config.hold_last_frames < 0:
         raise ValueError("Hold frame counts must be non-negative.")
     if not 0 <= config.grey_alpha <= 1:
@@ -411,6 +426,8 @@ class _SpatialGifFigure:
             else "black"
         )
         self.effective_spot_size = scale_spot_size(config.spot_size, config.spot_scale)
+        self.base_point_sizes = np.full(prepared.coords.shape[0], self.effective_spot_size, dtype=float)
+        self.legend_marker_size = 6.0
 
         panel_count = max(1, len(prepared.group_names))
         if config.one_row:
@@ -502,7 +519,7 @@ class _SpatialGifFigure:
             y_positions = np.array([0.55])
         else:
             y_positions = np.linspace(0.78, 0.08, annotation_count)
-        font_size = 8 if annotation_count <= 12 else 6 if annotation_count <= 20 else 5
+        self.legend_font_size = 8 if annotation_count <= 12 else 6 if annotation_count <= 20 else 5
 
         inactive_marker_color = mcolors.to_hex((0.75, 0.75, 0.75))
         self.legend_markers = []
@@ -513,7 +530,7 @@ class _SpatialGifFigure:
                 [y_position],
                 marker="o",
                 linestyle="",
-                markersize=6,
+                markersize=self.legend_marker_size,
                 markerfacecolor=inactive_marker_color,
                 markeredgecolor=inactive_marker_color,
                 transform=self.legend_axis.transAxes,
@@ -525,7 +542,7 @@ class _SpatialGifFigure:
                 transform=self.legend_axis.transAxes,
                 ha="left",
                 va="center",
-                fontsize=font_size,
+                fontsize=self.legend_font_size,
                 color=self.text_color,
                 alpha=0.65,
             )
@@ -537,25 +554,29 @@ class _SpatialGifFigure:
     def update(
         self,
         frame_colors: np.ndarray,
+        point_sizes: np.ndarray,
         active_codes: np.ndarray,
         current_label: str,
-        frame_number: int,
+        step_number: int,
         active_count: int,
-        total_frames: int,
+        total_steps: int,
+        current_emphasis: float = 1.0,
+        pulse_factor: float = 1.0,
     ) -> None:
         for scatter, group_index in zip(self.scatter_artists, self.prepared.group_indices):
             scatter.set_facecolors(frame_colors[group_index])
+            scatter.set_sizes(point_sizes[group_index])
 
         if self.config.title:
             self.title_text.set_text(self.config.title)
             self.info_text.set_text(
                 f"{self.prepared.annotation_column}: {current_label}\n"
-                f"Frame {frame_number + 1}/{total_frames} | Cells: {active_count}"
+                f"Step {step_number + 1}/{total_steps} | Cells: {active_count}"
             )
         else:
             self.title_text.set_text(f"{self.prepared.annotation_column}: {current_label}")
             self.info_text.set_text(
-                f"Frame {frame_number + 1}/{total_frames} | Cells: {active_count}"
+                f"Step {step_number + 1}/{total_steps} | Cells: {active_count}"
             )
 
         active_lookup = set(active_codes.tolist())
@@ -564,17 +585,28 @@ class _SpatialGifFigure:
 
         for index, (marker, text) in enumerate(zip(self.legend_markers, self.legend_texts)):
             category_code = int(self.prepared.selected_codes[index])
+            marker_size = self.legend_marker_size
+            text_alpha = 0.65
+            text_font_size = self.legend_font_size
             if category_code in active_lookup:
                 color = mcolors.to_hex(self.prepared.category_rgba[category_code])
                 marker.set_markerfacecolor(color)
                 marker.set_markeredgecolor(color)
-                text.set_alpha(1.0)
-                text.set_fontweight("bold" if category_code == current_code else "normal")
+                if category_code == current_code:
+                    marker_size *= pulse_factor
+                    text_alpha = 0.65 + (0.35 * current_emphasis)
+                    text_font_size *= 1.0 + (0.12 * (pulse_factor - 1.0))
+                    text.set_fontweight("bold")
+                else:
+                    text_alpha = 0.85
+                    text.set_fontweight("normal")
             else:
                 marker.set_markerfacecolor(inactive_marker_color)
                 marker.set_markeredgecolor(inactive_marker_color)
-                text.set_alpha(0.65)
                 text.set_fontweight("normal")
+            marker.set_markersize(marker_size)
+            text.set_alpha(text_alpha)
+            text.set_fontsize(text_font_size)
 
     def capture_frame(self) -> np.ndarray:
         self.canvas.draw()
@@ -631,33 +663,62 @@ def render_annotation_gif(
     output = Path(output_path)
     output.parent.mkdir(parents=True, exist_ok=True)
 
-    total_frames = len(prepared.selected_annotations)
+    total_steps = len(prepared.selected_annotations)
     renderer = _SpatialGifFigure(prepared, render_config)
     frames: list[Image.Image] = []
+    previous_frame_colors = prepared.grey_frame.copy()
     try:
-        for frame_number, current_label in enumerate(prepared.selected_annotations):
+        for step_number, current_label in enumerate(prepared.selected_annotations):
             _emit_progress(
                 progress_callback,
-                f"Rendering frame {frame_number + 1}/{total_frames}: {current_label}",
+                f"Rendering annotation {step_number + 1}/{total_steps}: {current_label}",
             )
             if mode == "highlight":
-                active_codes = prepared.selected_codes[frame_number : frame_number + 1]
+                active_codes = prepared.selected_codes[step_number : step_number + 1]
             else:
-                active_codes = prepared.selected_codes[: frame_number + 1]
+                active_codes = prepared.selected_codes[: step_number + 1]
 
-            frame_colors = prepared.grey_frame.copy()
+            target_frame_colors = prepared.grey_frame.copy()
             active_mask = np.isin(prepared.annotation_codes, active_codes)
-            frame_colors[active_mask] = prepared.category_rgba[prepared.annotation_codes[active_mask]]
+            target_frame_colors[active_mask] = prepared.category_rgba[prepared.annotation_codes[active_mask]]
 
-            renderer.update(
-                frame_colors=frame_colors,
-                active_codes=active_codes,
-                current_label=current_label,
-                frame_number=frame_number,
-                active_count=int(active_mask.sum()),
-                total_frames=total_frames,
-            )
-            frames.append(Image.fromarray(renderer.capture_frame()))
+            transition_progress_points: list[float] = []
+            if render_config.transition_frames > 0:
+                transition_progress_points.extend(
+                    (transition_index + 1) / (render_config.transition_frames + 1)
+                    for transition_index in range(render_config.transition_frames)
+                )
+            transition_progress_points.append(1.0)
+
+            current_code = int(active_codes[-1]) if active_codes.size else None
+            for transition_progress in transition_progress_points:
+                eased_progress = _ease_smoothstep(transition_progress)
+                frame_colors = _interpolate_rgba(
+                    previous_frame_colors,
+                    target_frame_colors,
+                    eased_progress,
+                )
+                point_sizes = renderer.base_point_sizes.copy()
+                pulse_factor = 1.0
+                if current_code is not None and render_config.pulse_scale > 1.0:
+                    pulse_factor = 1.0 + (
+                        (render_config.pulse_scale - 1.0) * math.sin(math.pi * eased_progress)
+                    )
+                    point_sizes[prepared.annotation_codes == current_code] *= pulse_factor
+
+                renderer.update(
+                    frame_colors=frame_colors,
+                    point_sizes=point_sizes,
+                    active_codes=active_codes,
+                    current_label=current_label,
+                    step_number=step_number,
+                    active_count=int(active_mask.sum()),
+                    total_steps=total_steps,
+                    current_emphasis=eased_progress,
+                    pulse_factor=pulse_factor,
+                )
+                frames.append(Image.fromarray(renderer.capture_frame()))
+            previous_frame_colors = target_frame_colors
     finally:
         renderer.close()
 
